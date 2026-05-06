@@ -122,7 +122,7 @@ export default function FlatSessionItem({
               onToggleArchived();
             }
           }}
-          className="flex flex-shrink-0 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+          className="relative -m-1 flex flex-shrink-0 items-center justify-center rounded p-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           title={
             isArchived
               ? 'Unarchive'
@@ -130,9 +130,9 @@ export default function FlatSessionItem({
           }
         >
           {isArchived ? (
-            <ArchiveRestore className="h-3.5 w-3.5" />
+            <ArchiveRestore className="h-4 w-4" />
           ) : (
-            <Archive className="h-3.5 w-3.5" />
+            <Archive className="h-4 w-4" />
           )}
         </span>
       )}
