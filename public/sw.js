@@ -52,9 +52,13 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Everything else — network-first
+  // Everything else — network-first, fall back to cache, else a synthetic error
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    fetch(event.request).catch(() =>
+      caches.match(event.request).then(cached =>
+        cached || new Response('', { status: 504, statusText: 'Gateway Timeout' })
+      )
+    )
   );
 });
 
