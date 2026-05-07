@@ -314,6 +314,10 @@ export function useChatRealtimeHandlers({
             sessionId: sid,
             subtype: msg.subtype,
             stopReason: msg.stopReason,
+            terminalReason: msg.terminalReason,
+            lastAssistantWasSynthetic: msg.lastAssistantWasSynthetic,
+            lastAssistantTextSnippet: msg.lastAssistantTextSnippet,
+            resultText: msg.resultText,
             autoResumeAttempts: msg.autoResumeAttempts,
           });
         }

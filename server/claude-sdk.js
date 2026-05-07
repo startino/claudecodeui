@@ -756,6 +756,8 @@ async function queryClaudeSDK(command, options = {}, ws) {
 
       let lastResultMessage = null;
       let lastAssistantStopReason = null;
+      let lastAssistantWasSynthetic = false;
+      let lastAssistantTextSnippet = null;
       let deferredToolUse = null;
       let messagesReceived = 0;
       const attemptStartedAt = Date.now();
@@ -785,6 +787,14 @@ async function queryClaudeSDK(command, options = {}, ws) {
         if (message.type === 'assistant' && message?.message?.stop_reason) {
           lastAssistantStopReason = message.message.stop_reason;
         }
+        if (message.type === 'assistant' && message?.message) {
+          lastAssistantWasSynthetic = message.message.model === '<synthetic>';
+          const blocks = Array.isArray(message.message.content) ? message.message.content : [];
+          const firstText = blocks.find((b) => b && b.type === 'text' && typeof b.text === 'string');
+          if (firstText) {
+            lastAssistantTextSnippet = firstText.text.slice(0, 240);
+          }
+        }
 
         const transformedMessage = transformMessage(message);
         const sid = capturedSessionId || sessionId || null;
@@ -799,6 +809,9 @@ async function queryClaudeSDK(command, options = {}, ws) {
 
         if (message.type === 'result') {
           lastResultMessage = message;
+          const resultText = typeof message.result === 'string'
+            ? message.result.slice(0, 240)
+            : null;
           console.log('[claude-sdk] result', {
             sessionId: capturedSessionId,
             subtype: message.subtype,
@@ -808,6 +821,8 @@ async function queryClaudeSDK(command, options = {}, ws) {
             duration_api_ms: message.duration_api_ms,
             terminal_reason: message.terminal_reason,
             lastAssistantStopReason,
+            lastAssistantWasSynthetic,
+            resultText,
           });
           const tokenBudgetData = extractTokenBudget(message);
           if (tokenBudgetData) {
@@ -844,6 +859,11 @@ async function queryClaudeSDK(command, options = {}, ws) {
         numTurns: lastResultMessage?.num_turns ?? null,
         durationMs: lastResultMessage?.duration_ms ?? null,
         isError: lastResultMessage?.is_error ?? false,
+        lastAssistantWasSynthetic,
+        lastAssistantTextSnippet,
+        resultText: typeof lastResultMessage?.result === 'string'
+          ? lastResultMessage.result.slice(0, 240)
+          : null,
         messagesReceived,
         attemptDurationMs: Date.now() - attemptStartedAt,
         receivedResult: !!lastResultMessage,
@@ -854,6 +874,31 @@ async function queryClaudeSDK(command, options = {}, ws) {
         attempt: autoResumeAttempts,
         ...lastStopInfo,
       });
+
+      // Surface unexpected stops loudly. A clean `subtype:'success'` end is normal —
+      // anything else (rate-limit synthetic, missing result, is_error, terminal_reason)
+      // is the silent-stop bug we're hunting. Includes a heap snapshot so we can
+      // correlate stops with memory pressure across instances.
+      if (premature && !aborted) {
+        const mem = process.memoryUsage();
+        console.warn('[claude-sdk] PREMATURE stop', {
+          sessionId: capturedSessionId,
+          attempt: autoResumeAttempts,
+          subtype: lastStopInfo.subtype,
+          isError: lastStopInfo.isError,
+          terminalReason: lastStopInfo.terminalReason,
+          stopReason: lastStopInfo.stopReason,
+          lastAssistantWasSynthetic,
+          lastAssistantTextSnippet,
+          resultText: lastStopInfo.resultText,
+          messagesReceived,
+          attemptDurationMs: lastStopInfo.attemptDurationMs,
+          rssMB: Math.round(mem.rss / 1024 / 1024),
+          heapUsedMB: Math.round(mem.heapUsed / 1024 / 1024),
+          heapTotalMB: Math.round(mem.heapTotal / 1024 / 1024),
+          externalMB: Math.round(mem.external / 1024 / 1024),
+        });
+      }
 
       const canRetry =
         premature &&
@@ -901,6 +946,9 @@ async function queryClaudeSDK(command, options = {}, ws) {
         deferredToolUse: lastStopInfo?.deferredToolUse ?? null,
         numTurns: lastStopInfo?.numTurns ?? null,
         durationMs: lastStopInfo?.durationMs ?? null,
+        lastAssistantWasSynthetic: lastStopInfo?.lastAssistantWasSynthetic ?? false,
+        lastAssistantTextSnippet: lastStopInfo?.lastAssistantTextSnippet ?? null,
+        resultText: lastStopInfo?.resultText ?? null,
         autoResumeAttempts,
       }));
       notifyRunStopped({
